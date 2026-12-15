@@ -1,0 +1,52 @@
+name: 构建未签名 IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 环境信息
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: 编译
+        run: |
+          set -euo pipefail
+          APP="out/Payload/PS4Brain.app"
+          rm -rf out; mkdir -p "$APP"
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun swiftc \
+            -sdk "$SDK" \
+            -target arm64-apple-ios16.0 \
+            -parse-as-library \
+            -framework SwiftUI -framework WebKit -framework Translation \
+            Sources/main.swift \
+            -o "$APP/PS4Brain"
+          cp Info.plist "$APP/Info.plist"
+          file "$APP/PS4Brain"
+
+      - name: 打包 IPA
+        run: |
+          set -euo pipefail
+          cd out && zip -qry ../PS4Brain-unsigned.ipa Payload && cd ..
+          ls -lh PS4Brain-unsigned.ipa
+
+      - name: 挂到 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="build-$(date -u +%Y%m%d-%H%M%S)"
+          gh release create "$TAG" PS4Brain-unsigned.ipa \
+            --title "未签名 IPA ($TAG)" \
+            --notes "下载后用签名软件（SideInstaller / GBox / 全能签）导入即可签名安装"
